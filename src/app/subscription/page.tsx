@@ -106,7 +106,10 @@ export default function SubscriptionPage() {
   const [paymentMessage, setPaymentMessage] = useState("");
   const [paymentError, setPaymentError] = useState("");
 
-  const loadSubscription = useCallback(async () => {
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshMessage, setRefreshMessage] = useState("");
+
+  const loadSubscription = useCallback(async (): Promise<boolean> => {
     setError("");
 
     try {
@@ -198,12 +201,16 @@ export default function SubscriptionPage() {
         customers: customersResult.count ?? 0,
         sales: salesResult.count ?? 0,
       });
+
+      return true;
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
           : "Unable to load your subscription."
       );
+
+      return false;
     } finally {
       setLoading(false);
     }
@@ -212,6 +219,28 @@ export default function SubscriptionPage() {
   useEffect(() => {
     loadSubscription();
   }, [loadSubscription]);
+
+  async function refreshSubscriptionStatus() {
+    if (refreshing) return;
+
+    setRefreshing(true);
+    setRefreshMessage("");
+    setError("");
+
+    const success = await loadSubscription();
+
+    if (success) {
+      setRefreshMessage(
+        "Subscription details refreshed. Your plan will update only after M-Pesa payment has been verified."
+      );
+    } else {
+      setRefreshMessage(
+        "We could not refresh your subscription. Please check the error above and try again."
+      );
+    }
+
+    setRefreshing(false);
+  }
 
   async function startMpesaPayment(plan: Plan) {
     if (plan === "free") return;
@@ -253,7 +282,7 @@ export default function SubscriptionPage() {
       setPaymentMessage(
         result.message ||
           result.customerMessage ||
-          "M-Pesa payment request sent. Check your phone and enter your M-Pesa PIN if prompted. Your plan will update after payment is verified."
+          "M-Pesa payment request sent. Your plan will update after payment is verified."
       );
     } catch (err) {
       setPaymentError(
@@ -811,20 +840,39 @@ export default function SubscriptionPage() {
 
               <button
                 type="button"
-                onClick={loadSubscription}
+                onClick={refreshSubscriptionStatus}
+                disabled={refreshing}
                 style={{
                   marginTop: 12,
                   padding: "10px 15px",
                   border: "1px solid #286b47",
                   borderRadius: 8,
-                  background: "white",
+                  background: refreshing ? "#e5f3e9" : "white",
                   color: "#286b47",
                   fontWeight: 700,
-                  cursor: "pointer",
+                  cursor: refreshing ? "wait" : "pointer",
+                  opacity: refreshing ? 0.7 : 1,
                 }}
               >
-                Refresh Subscription Status
+                {refreshing
+                  ? "Checking payment status..."
+                  : "Refresh Subscription Status"}
               </button>
+
+              {refreshMessage && (
+                <p
+                  role="status"
+                  style={{
+                    marginTop: 12,
+                    padding: 12,
+                    borderRadius: 8,
+                    background: "#eaf6ed",
+                    color: "#176b3b",
+                  }}
+                >
+                  {refreshMessage}
+                </p>
+              )}
             </section>
           </>
         )}

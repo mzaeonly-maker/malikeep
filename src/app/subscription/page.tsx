@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -108,6 +107,7 @@ export default function SubscriptionPage() {
 
   const [refreshing, setRefreshing] = useState(false);
   const [refreshMessage, setRefreshMessage] = useState("");
+  const [pendingPaymentId, setPendingPaymentId] = useState<string | null>(null);
 
   const loadSubscription = useCallback(async (): Promise<boolean> => {
     setError("");
@@ -227,19 +227,63 @@ export default function SubscriptionPage() {
     setRefreshMessage("");
     setError("");
 
-    const success = await loadSubscription();
+    try {
+      if (pendingPaymentId) {
+        const response = await fetch("/api/mpesa/verify", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            paymentId: pendingPaymentId,
+          }),
+        });
 
-    if (success) {
+        const result = await response.json();
+
+        if (result.status === "paid" && result.success) {
+          setPendingPaymentId(null);
+          setPaymentMessage(result.message || "Payment verified successfully.");
+          await loadSubscription();
+          setRefreshMessage(
+            "Payment verified successfully. Your subscription has been updated."
+          );
+          return;
+        }
+
+        if (!response.ok && response.status !== 202) {
+          throw new Error(
+            result.error || result.message || "Unable to verify this payment."
+          );
+        }
+
+        setRefreshMessage(
+          result.message ||
+            "Safaricom has not confirmed the payment yet. Please wait a little and try again."
+        );
+        return;
+      }
+
+      const success = await loadSubscription();
+
+      if (success) {
+        setRefreshMessage(
+          "Subscription details refreshed. If you have just made a payment, wait for its M-Pesa callback before verifying."
+        );
+      } else {
+        setRefreshMessage(
+          "We could not refresh your subscription. Please check the error above and try again."
+        );
+      }
+    } catch (err) {
       setRefreshMessage(
-        "Subscription details refreshed. Your plan will update only after M-Pesa payment has been verified."
+        err instanceof Error
+          ? err.message
+          : "Unable to verify or refresh your subscription."
       );
-    } else {
-      setRefreshMessage(
-        "We could not refresh your subscription. Please check the error above and try again."
-      );
+    } finally {
+      setRefreshing(false);
     }
-
-    setRefreshing(false);
   }
 
   async function startMpesaPayment(plan: Plan) {
@@ -279,10 +323,18 @@ export default function SubscriptionPage() {
         );
       }
 
+      if (!result.paymentId) {
+        throw new Error(
+          "M-Pesa request was sent, but its payment reference was not returned. Please contact support before retrying."
+        );
+      }
+
+      setPendingPaymentId(result.paymentId);
+
       setPaymentMessage(
         result.message ||
           result.customerMessage ||
-          "M-Pesa payment request sent. Your plan will update after payment is verified."
+          "M-Pesa payment request sent. Complete the prompt on your phone, then use Refresh Subscription Status to verify it."
       );
     } catch (err) {
       setPaymentError(
@@ -336,137 +388,194 @@ export default function SubscriptionPage() {
   }
 
   function usageLabel(value: number, limit: number) {
-    return Number.isFinite(limit)
-      ? `${value.toLocaleString("en-KE")} / ${limit.toLocaleString("en-KE")}`
-      : `${value.toLocaleString("en-KE")} / Unlimited`;
-  }
+    if (!Number.isFinite(limit)) {
+      return `${value.toLocaleString("en-KE")} / Unlimited`;
+    }
 
-  if (loading) {
-    return (
-      <main style={{ padding: 30, background: "#f4f7f5", minHeight: "100vh" }}>
-        Loading your subscription...
-      </main>
-    );
+    return `${value.toLocaleString("en-KE")} / ${limit.toLocaleString("en-KE")}`;
   }
 
   return (
     <main
       style={{
         minHeight: "100vh",
-        background: "#f4f7f5",
-        padding: "30px 16px 50px",
+        background: "#f5f8f5",
+        padding: "30px 16px",
         color: "#183b29",
       }}
     >
-      <div style={{ maxWidth: 1050, margin: "0 auto" }}>
-        <header
+      <div
+        style={{
+          maxWidth: 1100,
+          margin: "0 auto",
+        }}
+      >
+        <div
           style={{
-            background: "#103522",
-            color: "white",
-            padding: 22,
-            borderRadius: 14,
-            marginBottom: 28,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 15,
+            flexWrap: "wrap",
+            marginBottom: 25,
           }}
         >
-          <h1 style={{ fontSize: 25, fontWeight: 800 }}>
-            MALI<span style={{ color: "#9bc9a8" }}>KEEP</span>
-          </h1>
-          <p style={{ color: "#d0e0d5", fontSize: 13 }}>
-            Know Your Business. Grow Your Business.
-          </p>
-        </header>
+          <div>
+            <p
+              style={{
+                color: "#168348",
+                fontSize: 12,
+                fontWeight: 800,
+                letterSpacing: 1.5,
+                marginBottom: 7,
+              }}
+            >
+              MALIKEEP
+            </p>
 
-        <div style={{ marginBottom: 25 }}>
+            <h1 style={{ fontSize: 28, margin: 0 }}>
+              Subscription & Plans
+            </h1>
+
+            <p
+              style={{
+                color: "#718078",
+                fontSize: 14,
+                marginTop: 8,
+              }}
+            >
+              Manage your business plan and subscription.
+            </p>
+          </div>
+
           <Link
-            href="/"
+            href="/dashboard"
             style={{
-              color: "#286b47",
-              fontWeight: 700,
               textDecoration: "none",
-              fontSize: 14,
+              color: "#286b47",
+              border: "1px solid #b9cdbf",
+              padding: "10px 15px",
+              borderRadius: 8,
+              fontSize: 13,
+              fontWeight: 700,
+              background: "white",
             }}
           >
-            ← Back to Dashboard
+            Back to Dashboard
           </Link>
-
-          <h2 style={{ fontSize: 27, marginTop: 20 }}>
-            Subscription & Plans
-          </h2>
-
-          <p style={{ color: "#718078", marginTop: 7 }}>
-            Manage your MALIKEEP membership and monitor your usage.
-          </p>
         </div>
 
-        {error ? (
-          <div
+        {loading ? (
+          <section style={panelStyle}>
+            <p>Loading your subscription details...</p>
+          </section>
+        ) : error ? (
+          <section
             style={{
               ...panelStyle,
-              color: "#a12d2d",
               background: "#fff1f1",
+              borderColor: "#f0caca",
+              color: "#9c2929",
             }}
           >
-            {error}
+            <strong>Unable to load subscription</strong>
+            <p>{error}</p>
             <button
+              type="button"
               onClick={loadSubscription}
               style={{
-                display: "block",
-                marginTop: 12,
-                padding: 10,
+                padding: "10px 15px",
+                border: "none",
+                borderRadius: 8,
+                background: "#286b47",
+                color: "white",
+                fontWeight: 700,
                 cursor: "pointer",
               }}
             >
-              Try again
+              Try Again
             </button>
-          </div>
+          </section>
         ) : (
           <>
             <section style={panelStyle}>
-              <p style={{ color: "#718078", fontSize: 13 }}>
-                BUSINESS ACCOUNT
-              </p>
-
-              <h3 style={{ fontSize: 21, margin: "7px 0 15px" }}>
-                {businessName}
-              </h3>
-
               <div
                 style={{
                   display: "flex",
                   justifyContent: "space-between",
+                  alignItems: "center",
                   flexWrap: "wrap",
                   gap: 15,
                 }}
               >
                 <div>
-                  <p style={{ color: "#718078", fontSize: 12 }}>
-                    CURRENT PLAN
-                  </p>
-                  <strong style={{ fontSize: 20 }}>
-                    {plans.find((p) => p.id === currentPlan)?.name}
-                  </strong>
-                </div>
-
-                <div>
-                  <p style={{ color: "#718078", fontSize: 12 }}>
-                    SUBSCRIPTION STATUS
-                  </p>
-                  <strong
+                  <p
                     style={{
-                      color: subscriptionIsValid ? "#23834d" : "#a12d2d",
+                      color: "#718078",
+                      fontSize: 12,
+                      margin: 0,
                     }}
                   >
-                    {subscriptionIsValid ? "ACTIVE" : "EXPIRED / INACTIVE"}
+                    YOUR BUSINESS
+                  </p>
+
+                  <h2 style={{ fontSize: 21, margin: "7px 0" }}>
+                    {businessName}
+                  </h2>
+
+                  <p
+                    style={{
+                      color: "#718078",
+                      fontSize: 13,
+                      margin: 0,
+                    }}
+                  >
+                    Current subscription
+                  </p>
+                </div>
+
+                <div
+                  style={{
+                    background: "#e5f3e9",
+                    color: "#286b47",
+                    padding: "10px 17px",
+                    borderRadius: 10,
+                    textAlign: "center",
+                  }}
+                >
+                  <p
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      margin: 0,
+                    }}
+                  >
+                    CURRENT PLAN
+                  </p>
+
+                  <strong
+                    style={{
+                      display: "block",
+                      fontSize: 21,
+                      marginTop: 4,
+                      textTransform: "capitalize",
+                    }}
+                  >
+                    {currentPlan}
                   </strong>
+
+                  <span style={{ fontSize: 11 }}>
+                    {subscription?.status || "Unknown"}
+                  </span>
                 </div>
               </div>
 
               {subscription?.current_period_end && (
                 <p
                   style={{
-                    fontSize: 12,
                     color: "#718078",
-                    marginTop: 14,
+                    fontSize: 12,
+                    marginTop: 17,
                   }}
                 >
                   Current period ends:{" "}
@@ -477,26 +586,16 @@ export default function SubscriptionPage() {
               )}
             </section>
 
+            <h2 style={{ fontSize: 21, margin: "30px 0 17px" }}>
+              Subscription Usage
+            </h2>
+
             <section style={panelStyle}>
-              <h2 style={{ fontSize: 21, marginBottom: 7 }}>
-                Your Business Usage
-              </h2>
-
-              <p
-                style={{
-                  color: "#718078",
-                  fontSize: 13,
-                  marginBottom: 22,
-                }}
-              >
-                Your usage compared with your current plan limits.
-              </p>
-
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-                  gap: 20,
+                  gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                  gap: 17,
                 }}
               >
                 {usageItems.map((item) => {
@@ -505,25 +604,20 @@ export default function SubscriptionPage() {
                     item.limit
                   );
 
-                  const reached =
-                    Number.isFinite(item.limit) &&
-                    item.value >= item.limit;
-
                   return (
                     <div
                       key={item.name}
                       style={{
-                        background: "#f7faf7",
-                        border: "1px solid #e5ede6",
-                        borderRadius: 11,
-                        padding: 16,
+                        border: "1px solid #e5ece6",
+                        borderRadius: 10,
+                        padding: 15,
                       }}
                     >
                       <p
                         style={{
-                          fontSize: 13,
                           color: "#718078",
-                          marginBottom: 9,
+                          fontSize: 12,
+                          margin: 0,
                         }}
                       >
                         {item.name}
@@ -531,8 +625,9 @@ export default function SubscriptionPage() {
 
                       <strong
                         style={{
-                          fontSize: 22,
-                          color: reached ? "#b33b32" : "#183b29",
+                          display: "block",
+                          fontSize: 23,
+                          margin: "8px 0",
                         }}
                       >
                         {usageLabel(item.value, item.limit)}
@@ -540,39 +635,22 @@ export default function SubscriptionPage() {
 
                       <div
                         style={{
-                          height: 9,
-                          background: "#e5ece6",
-                          borderRadius: 20,
+                          height: 7,
+                          borderRadius: 10,
+                          background: "#e8eee9",
                           overflow: "hidden",
-                          marginTop: 13,
                         }}
                       >
                         <div
                           style={{
-                            width: `${percentage}%`,
                             height: "100%",
-                            background: reached ? "#c94b42" : "#31945a",
-                            borderRadius: 20,
+                            width: `${percentage}%`,
+                            background:
+                              percentage >= 90 ? "#d58b27" : "#168348",
+                            borderRadius: 10,
                           }}
                         />
                       </div>
-
-                      <p
-                        style={{
-                          fontSize: 11,
-                          color: reached ? "#b33b32" : "#718078",
-                          marginTop: 9,
-                        }}
-                      >
-                        {!Number.isFinite(item.limit)
-                          ? "No usage limit"
-                          : reached
-                            ? "Plan limit reached"
-                            : `${Math.max(
-                                item.limit - item.value,
-                                0
-                              ).toLocaleString("en-KE")} remaining`}
-                      </p>
                     </div>
                   );
                 })}

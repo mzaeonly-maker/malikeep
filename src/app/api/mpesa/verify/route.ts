@@ -75,6 +75,7 @@ export async function POST(request: Request) {
       );
     }
 
+    // Already paid: never process the transaction twice.
     if (payment.status === "paid") {
       return NextResponse.json({
         success: true,
@@ -83,14 +84,24 @@ export async function POST(request: Request) {
       });
     }
 
+    // Failed transactions should receive a clear response.
+    if (payment.status === "failed") {
+      return NextResponse.json({
+        success: false,
+        status: "failed",
+        message:
+          payment.result_description ||
+          "This M-Pesa payment was unsuccessful. Please start a new payment."
+      });
+    }
+
     if (payment.status !== "pending") {
-      return NextResponse.json(
-        {
-          error: "This payment is not awaiting verification.",
-          status: payment.status
-        },
-        { status: 409 }
-      );
+      return NextResponse.json({
+        success: false,
+        status: payment.status,
+        message:
+          "This payment cannot be verified. Please start a new payment."
+      });
     }
 
     if (
@@ -161,6 +172,7 @@ export async function POST(request: Request) {
 
     if (!tokenResponse.ok || !tokenData.access_token) {
       console.error("M-Pesa verification authentication failed.");
+
       return NextResponse.json(
         { error: "Unable to authenticate with M-Pesa." },
         { status: 502 }
@@ -189,15 +201,13 @@ export async function POST(request: Request) {
 
     if (!queryResponse.ok || queryData.ResponseCode !== "0") {
       console.error("M-Pesa STK Query request was unsuccessful.");
-      return NextResponse.json(
-        {
-          success: false,
-          status: "pending",
-          message:
-            "Safaricom has not confirmed the transaction yet. Please try again."
-        },
-        { status: 202 }
-      );
+
+      return NextResponse.json({
+        success: false,
+        status: "pending",
+        message:
+          "Safaricom has not confirmed the transaction yet. Please try again."
+      });
     }
 
     const returnedCheckoutId = String(
@@ -213,14 +223,13 @@ export async function POST(request: Request) {
       returnedMerchantId !== payment.merchant_request_id
     ) {
       console.error("M-Pesa verification ID mismatch.");
+
       return NextResponse.json(
         { error: "Transaction verification did not match." },
         { status: 409 }
       );
     }
 
-    // A successful query response must explicitly report ResultCode 0.
-    // Other results remain pending and cannot activate a subscription.
     if (String(queryData.ResultCode) !== "0") {
       return NextResponse.json({
         success: false,
@@ -238,7 +247,10 @@ export async function POST(request: Request) {
           p_merchant_request_id: payment.merchant_request_id,
           p_result_code: 0,
           p_result_description:
-            String(queryData.ResultDesc ?? "Payment verified by Safaricom."),
+            String(
+              queryData.ResultDesc ??
+              "Payment verified by Safaricom."
+            ),
           p_amount: payment.callback_amount,
           p_phone_number: payment.callback_phone_number,
           p_receipt_number: payment.mpesa_receipt_number
